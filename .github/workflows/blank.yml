@@ -1,43 +1,40 @@
-name: Build from zip
+name: Build APK from zip
 on:
   push:
     branches: [main]
-    paths: ['*.zip', '.github/workflows/build.yml']
+    paths: ['*.zip', '.github/workflows/build-apk.yml']
   workflow_dispatch:
 permissions:
-  contents: read
-  pages: write
-  id-token: write
-concurrency:
-  group: pages
-  cancel-in-progress: true
+  contents: write
 jobs:
-  build:
+  apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract newest zip in repo root
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Extract newest zip
         run: |
           set -e
-          Z=$(ls -t *.zip | head -n1)
-          echo "Using $Z"
-          mkdir -p _tmp site
-          unzip -q "$Z" -d _tmp
-          IDX=$(find _tmp -name index.html | head -n1)
-          test -n "$IDX" || { echo "index.html tidak ditemukan di zip"; exit 1; }
-          cp -r "$(dirname "$IDX")"/. site/
-          touch site/.nojekyll
-          ls -la site site/engines
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+          Z=$(ls -t *.zip | head -n1); echo "Using $Z"
+          mkdir -p _p; unzip -q "$Z" -d _p
+          S=$(find _p -name settings.gradle | head -n1); test -n "$S" || { echo "settings.gradle tidak ditemukan"; exit 1; }
+          echo "PROJ=$(dirname "$S")" >> "$GITHUB_ENV"
+      - name: Build debug APK
+        run: cd "$PROJ" && gradle assembleDebug --no-daemon --stacktrace
+      - name: Collect APK
+        run: cp "$(find _p -name app-debug.apk | head -n1)" SubFilterLab.apk
+      - uses: actions/upload-artifact@v4
         with:
-          path: site
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.d.outputs.page_url }}
-    steps:
-      - id: d
-        uses: actions/deploy-pages@v4
+          name: SubFilterLab-apk
+          path: SubFilterLab.apk
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: APK ${{ github.run_number }}
+          files: SubFilterLab.apk
