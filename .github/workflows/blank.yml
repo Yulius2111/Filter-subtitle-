@@ -1,0 +1,43 @@
+name: Build from zip
+on:
+  push:
+    branches: [main]
+    paths: ['*.zip', '.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract newest zip in repo root
+        run: |
+          set -e
+          Z=$(ls -t *.zip | head -n1)
+          echo "Using $Z"
+          mkdir -p _tmp site
+          unzip -q "$Z" -d _tmp
+          IDX=$(find _tmp -name index.html | head -n1)
+          test -n "$IDX" || { echo "index.html tidak ditemukan di zip"; exit 1; }
+          cp -r "$(dirname "$IDX")"/. site/
+          touch site/.nojekyll
+          ls -la site site/engines
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
